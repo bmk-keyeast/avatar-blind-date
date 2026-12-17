@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
   avatarSchema,
@@ -101,7 +103,11 @@ export async function loadRoom(token: string, roomId: string): Promise<RoomView 
   else if (room.status === "ended" || timedOut) status = "ended";
   else status = "chat";
   if (status === "ended" && room.status === "chat") {
-    await supabaseAdmin.from("rooms").update({ status: "ended" }).eq("id", room.id).eq("status", "chat");
+    await supabaseAdmin
+      .from("rooms")
+      .update({ status: "ended" })
+      .eq("id", room.id)
+      .eq("status", "chat");
   }
 
   let reveal: RoomView["reveal"] = null;
@@ -171,4 +177,41 @@ export async function saveReveal(
   if (Object.keys(patch).length === 0) return { ok: false };
   const { error } = await supabaseAdmin.from("rooms").update(patch).eq("id", roomId);
   return { ok: !error };
+}
+
+// --- photos taken during the date -------------------------------------------------------
+// Kept in room_snapshots (local-server/extra-migrations), which Lovable's generated types
+// do not know yet, hence the untyped client. Where the table is missing, saving fails
+// quietly and nothing is shown.
+const MAX_SNAPSHOTS = 2;
+const snapshots = () => (supabaseAdmin as unknown as SupabaseClient).from("room_snapshots");
+
+export async function saveSnapshot(token: string, roomId: string, image: string) {
+  const ctx = await memberRoom(token, roomId);
+  if (!ctx || ctx.room.status !== "chat" || Date.now() >= Date.parse(ctx.room.ends_at)) {
+    return { ok: false };
+  }
+  const { count, error: countError } = await snapshots()
+    .select("id", { count: "exact", head: true })
+    .eq("room_id", roomId)
+    .eq("player_id", ctx.me);
+  if (countError || (count ?? 0) >= MAX_SNAPSHOTS) return { ok: false };
+  const { error } = await snapshots().insert({ room_id: roomId, player_id: ctx.me, image });
+  return { ok: !error };
+}
+
+/** Every photo of both players, once both chose O; null before that. */
+export async function loadSnapshots(token: string, roomId: string) {
+  const ctx = await memberRoom(token, roomId);
+  if (!ctx || ctx.room.status !== "matched") return null;
+  const { data, error } = await snapshots()
+    .select("player_id,image")
+    .eq("room_id", roomId)
+    .order("id");
+  if (error) return { mine: [], partner: [] };
+  const rows = (data ?? []) as { player_id: string; image: string }[];
+  return {
+    mine: rows.filter((r) => r.player_id === ctx.me).map((r) => r.image),
+    partner: rows.filter((r) => r.player_id !== ctx.me).map((r) => r.image),
+  };
 }

@@ -3,23 +3,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { toast } from "sonner";
 
 import { INSTA_PATTERN, type RoomView } from "@/lib/dating";
-
-const SIZE = 480;
-
-function squareJpeg(source: CanvasImageSource, width: number, height: number, mirror: boolean) {
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  const side = Math.min(width, height);
-  if (mirror) {
-    ctx.translate(SIZE, 0);
-    ctx.scale(-1, 1);
-  }
-  ctx.drawImage(source, (width - side) / 2, (height - side) / 2, side, side, 0, 0, SIZE, SIZE);
-  return canvas.toDataURL("image/jpeg", 0.8);
-}
+import { squareJpeg } from "@/lib/square-jpeg";
 
 function SelfieCamera({ busy, onSubmit }: { busy: boolean; onSubmit: (selfie: string) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -135,7 +119,13 @@ function SelfieCamera({ busy, onSubmit }: { busy: boolean; onSubmit: (selfie: st
         {!shot && (
           <label className="cursor-pointer py-2 text-center text-sm text-muted-foreground underline">
             사진 앱으로 찍기
-            <input type="file" accept="image/*" capture="user" className="sr-only" onChange={fromFile} />
+            <input
+              type="file"
+              accept="image/*"
+              capture="user"
+              className="sr-only"
+              onChange={fromFile}
+            />
           </label>
         )}
       </div>
@@ -149,8 +139,11 @@ export function Reveal({
   onSelfie,
   onInsta,
   onHome,
+  snapshots,
 }: {
   room: RoomView;
+  /** Photos taken during the date, shown once both chose O. */
+  snapshots: { mine: string[]; partner: string[] } | null;
   busy: boolean;
   onSelfie: (selfie: string) => void;
   onInsta: (insta: string) => void;
@@ -206,6 +199,38 @@ export function Reveal({
         )}
       </div>
 
+      {snapshots && snapshots.mine.length + snapshots.partner.length > 0 && (
+        <section className="mt-8 rounded-3xl bg-card p-5 shadow-pop">
+          <h2 className="font-display text-lg text-foreground">대화 중 찍힌 사진</h2>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            {snapshots.partner.map((src, i) => (
+              <figure key={`p${i}`}>
+                <img
+                  src={src}
+                  alt={`${room.partner.nickname}님 사진 ${i + 1}`}
+                  className="aspect-square w-full rounded-2xl object-cover"
+                />
+                <figcaption className="mt-1 text-center text-xs text-muted-foreground">
+                  {room.partner.nickname}
+                </figcaption>
+              </figure>
+            ))}
+            {snapshots.mine.map((src, i) => (
+              <figure key={`m${i}`}>
+                <img
+                  src={src}
+                  alt={`내 사진 ${i + 1}`}
+                  className="aspect-square w-full rounded-2xl object-cover"
+                />
+                <figcaption className="mt-1 text-center text-xs text-muted-foreground">
+                  나
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className="mt-8 rounded-3xl bg-card p-5 shadow-pop">
         <h2 className="font-display text-lg text-foreground">인스타 아이디 교환</h2>
         <p className="mt-3 text-sm text-muted-foreground">{room.partner.nickname}님의 인스타</p>
@@ -223,7 +248,9 @@ export function Reveal({
         )}
 
         <p className="mt-4 text-sm text-muted-foreground">내 인스타</p>
-        {reveal.myInsta && <p className="font-display text-lg text-foreground">@{reveal.myInsta}</p>}
+        {reveal.myInsta && (
+          <p className="font-display text-lg text-foreground">@{reveal.myInsta}</p>
+        )}
         <form
           className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2"
           onSubmit={(event) => {
@@ -257,7 +284,11 @@ export function Reveal({
         </form>
       </section>
 
-      <button type="button" onClick={onHome} className="mt-6 py-2 text-sm text-muted-foreground underline">
+      <button
+        type="button"
+        onClick={onHome}
+        className="mt-6 py-2 text-sm text-muted-foreground underline"
+      >
         처음으로 돌아가기
       </button>
     </div>

@@ -1,10 +1,11 @@
 import { Video, VideoOff } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { decodeExpr, encodeExpr, lerpExpr, type Expr, type ExprStore } from "@/lib/expression";
 import { startFaceTracker, type TrackerStatus } from "@/lib/face-tracker";
 import { cleanActions, type ActionStore, type Live2DAction } from "@/lib/live2d-actions";
+import { squareJpeg } from "@/lib/square-jpeg";
 
 const SEND_EVERY_MS = 100;
 // Actions go out when they change and again now and then, for a partner who joined late.
@@ -23,6 +24,7 @@ export function FaceLink({
   myActions,
   partnerActions,
   partnerActionList = NO_ACTIONS,
+  snapshot,
 }: {
   roomId: string;
   mine: ExprStore;
@@ -31,7 +33,59 @@ export function FaceLink({
   partnerActions?: ActionStore;
   /** What the partner's character can do; anything else received is ignored. */
   partnerActionList?: readonly Live2DAction[];
+  /**
+   * One photo from the camera at a random moment between `from` and `to` (this
+   * device's clock, ms), taken while a face is in view; handed to `onCapture`.
+   */
+  snapshot?: { from: number; to: number; onCapture: (image: string) => void };
 }) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const lastFaceRef = useRef(0);
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+  const hasSnapshot = snapshot !== undefined;
+
+  useEffect(() => {
+    const plan = snapshotRef.current;
+    if (!plan) return;
+    const key = `snapshot-taken:${roomId}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+    } catch {
+      // no storage: a reload may take one more (the server keeps at most two)
+    }
+    const at = plan.from + Math.random() * Math.max(0, plan.to - plan.from);
+    let poll = 0;
+    const timer = window.setTimeout(
+      () => {
+        poll = window.setInterval(() => {
+          const video = videoRef.current;
+          if (Date.now() > plan.to) {
+            window.clearInterval(poll);
+            return;
+          }
+          // Only while the tracker sees a face right now.
+          if (!video || video.videoWidth === 0 || performance.now() - lastFaceRef.current > 400)
+            return;
+          const image = squareJpeg(video, video.videoWidth, video.videoHeight, true);
+          window.clearInterval(poll);
+          if (!image) return;
+          try {
+            sessionStorage.setItem(key, "1");
+          } catch {
+            // see above
+          }
+          snapshotRef.current?.onCapture(image);
+        }, 300);
+      },
+      Math.max(0, at - Date.now()),
+    );
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(poll);
+    };
+  }, [roomId, hasSnapshot]);
+
   const [status, setStatus] = useState<TrackerStatus>("starting");
   const [attempt, setAttempt] = useState(0);
 
@@ -70,12 +124,16 @@ export function FaceLink({
 
     const stop = startFaceTracker({
       onStatus: setStatus,
+      onVideo: (video) => {
+        videoRef.current = video;
+      },
       onFrame: () => {
         if (!partnerTarget) return;
         partnerShown = partnerShown ? lerpExpr(partnerShown, partnerTarget, 0.35) : partnerTarget;
         partner.set(partnerShown);
       },
       onExpr: (expr, now) => {
+        lastFaceRef.current = now;
         mine.set(expr);
         if (joined && now - lastSent >= SEND_EVERY_MS) {
           lastSent = now;

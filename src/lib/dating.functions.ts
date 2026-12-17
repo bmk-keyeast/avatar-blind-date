@@ -5,9 +5,11 @@ import {
   enterQueue,
   exitQueue,
   loadRoom,
+  loadSnapshots,
   postMessage,
   recordChoice,
   saveReveal,
+  saveSnapshot,
   upsertProfile,
 } from "./dating.server";
 
@@ -59,3 +61,15 @@ export const submitReveal = createServerFn({ method: "POST" })
   .handler(async ({ data }) =>
     saveReveal(data.token, data.roomId, { selfie: data.selfie, insta: data.insta }),
   );
+
+export const submitSnapshot = createServerFn({ method: "POST" })
+  .inputValidator((d) =>
+    inRoom
+      .extend({ image: z.string().startsWith("data:image/jpeg;base64,").max(300_000) })
+      .parse(d),
+  )
+  .handler(async ({ data }) => saveSnapshot(data.token, data.roomId, data.image));
+
+export const getSnapshots = createServerFn({ method: "POST" })
+  .inputValidator((d) => inRoom.parse(d))
+  .handler(async ({ data }) => loadSnapshots(data.token, data.roomId));

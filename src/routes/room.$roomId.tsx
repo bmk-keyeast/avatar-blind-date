@@ -22,7 +22,14 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import type { Choice } from "@/lib/dating";
-import { choose, getRoom, sendMessage, submitReveal } from "@/lib/dating.functions";
+import {
+  choose,
+  getRoom,
+  getSnapshots,
+  sendMessage,
+  submitReveal,
+  submitSnapshot,
+} from "@/lib/dating.functions";
 import { useAvatarView } from "@/lib/avatar-view";
 import { createExprStore } from "@/lib/expression";
 import { createActionStore } from "@/lib/live2d-actions";
@@ -101,6 +108,15 @@ function RoomPage() {
   const send = useServerFn(sendMessage);
   const pick = useServerFn(choose);
   const reveal = useServerFn(submitReveal);
+  const sendSnapshot = useServerFn(submitSnapshot);
+  const fetchSnapshots = useServerFn(getSnapshots);
+  const matched = room.data?.status === "matched";
+  const snapshots = useQuery({
+    queryKey: ["snapshots", roomId, token],
+    enabled: token !== null && matched,
+    queryFn: () => fetchSnapshots({ data: input }),
+    staleTime: Infinity,
+  });
   const [draft, setDraft] = useState("");
   const sendMutation = useMutation({
     mutationFn: (body: string) => send({ data: { ...input, body } }),
@@ -156,6 +172,7 @@ function RoomPage() {
         onSelfie={(selfie) => revealMutation.mutate({ selfie })}
         onInsta={(insta) => revealMutation.mutate({ insta })}
         onHome={goHome}
+        snapshots={snapshots.data ?? null}
       />
     );
   }
@@ -169,6 +186,24 @@ function RoomPage() {
     );
   }
 
+  // One photo at a random moment between 25 s in and 20 s before the end (this device's clock).
+  const endsLocal = Date.parse(data.endsAt) - data.offset;
+  const snapshotPlan = {
+    from: endsLocal - 180_000 + 25_000,
+    to: endsLocal - 20_000,
+    onCapture: (image: string) => {
+      void sendSnapshot({ data: { ...input, image } }).then(
+        (result) => {
+          if (result.ok) {
+            toast("📸 찰칵! 대화 중 사진이 찍혔어요", {
+              description: "둘 다 O를 고르면 서로에게 공개돼요.",
+            });
+          }
+        },
+        () => {},
+      );
+    },
+  };
   const myModel = live2dModel(data.me.avatar.character);
   const partnerModel = live2dModel(data.partner.avatar.character);
   const remainingMs = Date.parse(data.endsAt) - (nowMs + data.offset);
@@ -258,6 +293,7 @@ function RoomPage() {
                 partner={partnerFace}
                 myActions={myActions}
                 partnerActions={partnerActions}
+                snapshot={snapshotPlan}
                 {...(partnerModel ? { partnerActionList: partnerModel.actions } : {})}
               />
             </div>
@@ -320,6 +356,8 @@ function RoomPage() {
               {data.messages.length === 0 && (
                 <p className="pt-6 text-center text-sm text-muted-foreground">
                   먼저 인사를 건네 보세요. 3분 뒤에 O/X를 고르게 돼요.
+                  <br />
+                  대화 중 랜덤한 순간에 얼굴 사진이 한 번 찍혀요. 둘 다 O를 고를 때만 공개돼요.
                 </p>
               )}
               {data.messages.map((message) => (

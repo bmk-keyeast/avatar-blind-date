@@ -27,10 +27,13 @@ export function startFaceTracker({
   onExpr,
   onStatus,
   onFrame,
+  onVideo,
 }: {
   onExpr: (expr: Expr, now: number) => void;
   onStatus: (status: TrackerStatus) => void;
   onFrame?: (now: number) => void;
+  /** The camera's video element once it plays (null again when stopped). */
+  onVideo?: (video: HTMLVideoElement | null) => void;
 }): () => void {
   let cancelled = false;
   let raf = 0;
@@ -99,6 +102,7 @@ export function startFaceTracker({
       }
       video = element;
       landmarker = created;
+      onVideo?.(element);
       onStatus("on");
     } catch (error) {
       console.warn("Face tracking unavailable", error);
@@ -114,5 +118,6 @@ export function startFaceTracker({
     stream?.getTracks().forEach((track) => track.stop());
     landmarker?.close();
     landmarker = null;
+    onVideo?.(null);
   };
 }
